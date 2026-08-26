@@ -1,0 +1,32 @@
+{
+  "name": "trading-journal-template",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "start": "npm run dev",
+    "server": "node server/index.js",
+    "client": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test",
+    "test:e2e": "node scripts/e2e-smoke.mjs",
+    "stress": "node scripts/stress-check.mjs",
+    "stress:browser": "node scripts/e2e-heavy-stress.mjs",
+    "security:sweep": "node scripts/security-sweep.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.112.4",
+    "@vitejs/plugin-react": "6.0.3",
+    "fflate": "0.8.3",
+    "lucide-react": "1.21.0",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "react-router-dom": "7.18.1",
+    "vite": "8.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1"
+  }
+}
