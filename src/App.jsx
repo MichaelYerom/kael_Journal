@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
+import Dashboard from './Dashboard';
 import {
   AlertCircle,
   ArrowRight,
@@ -670,62 +671,6 @@ function TradingRulesPanel({ rules = [], onSave }) {
         ))}
       </div>
     </section>
-  );
-}
-
-function Dashboard({ trades, accounts, settings, setTab, onSaveSettings }) {
-  const stats = calculateAdvancedStats(trades);
-  const latest = trades.slice(0, 3);
-  const summaries = accountSummaries(trades, accounts).slice(0, 3);
-
-  return (
-    <div className="screen-grid">
-      <section className="hero-panel">
-        <div>
-          <span className="eyebrow">Local Trading Journal</span>
-          <h1>Trading Journal Template</h1>
-          <p>Capture trades, review patterns, and keep the clean version ready for your journal.</p>
-        </div>
-        <div className="hero-actions">
-          <button className="primary" type="button" onClick={() => setTab('capture')}><Plus size={18} /> Add Trade</button>
-        </div>
-      </section>
-
-      <section className="metrics-grid">
-        <StatCard Icon={Database} label="Net P&L" value={money(stats.netPnl)} tone={stats.netPnl >= 0 ? 'green' : 'red'} />
-        <StatCard Icon={Target} label="Win Rate" value={pct(stats.winRate)} sub={`${stats.wins}W / ${stats.losses}L / ${stats.breakeven}BE`} />
-        <StatCard Icon={RefreshCcw} label="Avg RR" value={stats.avgRR.toFixed(2)} />
-        <StatCard Icon={BarChart3} label="Expectancy" value={money(stats.expectancy)} tone={stats.expectancy >= 0 ? 'green' : 'red'} />
-        <StatCard Icon={BarChart3} label="Profit Factor" value={Number.isFinite(stats.profitFactor) ? stats.profitFactor.toFixed(2) : '∞'} tone="green" />
-        <StatCard Icon={BarChart3} label="Max Drawdown" value={money(stats.maxDrawdown)} tone="red" />
-        <StatCard Icon={BookOpen} label="Total Trades" value={stats.totalTrades} />
-      </section>
-
-      <section className="account-strip">
-        {summaries.map((account) => (
-          <button className="account-card" key={account.name} type="button" onClick={() => setTab('accounts')}>
-            <span><WalletCards size={16} /> {account.name}</span>
-            <strong>{money(account.currentBalance)}</strong>
-            <small>{account.trades} trades · {money(account.stats.netPnl)} net</small>
-          </button>
-        ))}
-      </section>
-
-      <div className="dashboard-grid">
-        <MiniChart trades={trades} />
-        <aside className="side-stack">
-          <TradingRulesPanel
-            rules={settings?.tradingRules || []}
-            onSave={(tradingRules) => onSaveSettings({ tradingRules })}
-          />
-        </aside>
-      </div>
-
-      <section className="panel">
-        <div className="panel-head"><h2>Recent Trades</h2><button className="link-button" onClick={() => setTab('log')}>Open Log</button></div>
-        <div className="trade-row-grid">{latest.map((trade) => <TradeCard key={trade.id} trade={trade} />)}</div>
-      </section>
-    </div>
   );
 }
 
