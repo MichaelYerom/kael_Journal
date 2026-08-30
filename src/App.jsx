@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, useLocation, useNavigate } from 'react-router-dom';
 import Dashboard from './Dashboard';
+import TradeLog from './TradeLog';
 import {
   AlertCircle,
   ArrowRight,
@@ -1555,81 +1556,6 @@ function TradeDetailPage({ trade, playbooks = [], onBack, onEdit, onToggleReview
   );
 }
 
-function TradeLog({ trades, onDelete, onEdit, onToggleReview, onReview }) {
-  const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('all');
-  const [message, setMessage] = useState('');
-  const [deletingId, setDeletingId] = useState('');
-  const [togglingId, setTogglingId] = useState('');
-  const visible = trades
-    .filter(isTradeRecord)
-    .filter((trade) => filter === 'all' || (filter === 'review' ? normalizeReviewStatus(trade) === 'needs_review' : filter === 'archived' ? normalizeReviewStatus(trade) === 'archived' : normalizeOutcome(trade) === filter))
-    .filter((trade) => `${trade.asset} ${trade.direction} ${normalizeOutcome(trade)} ${trade.strategy} ${trade.note}`.toLowerCase().includes(query.toLowerCase()))
-    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-
-  async function deleteTrade(id) {
-    const trade = trades.find((item) => item.id === id);
-    if (!window.confirm(`Delete ${trade?.title || `${trade?.asset || 'this'} trade`}? This removes its screenshots too.`)) return;
-    setDeletingId(id);
-    setMessage('');
-    try {
-      await onDelete(id);
-      setMessage('Trade deleted.');
-    } catch (error) {
-      setMessage(error.message || 'Trade could not be deleted.');
-    } finally {
-      setDeletingId('');
-    }
-  }
-
-  async function toggleTradeReview(trade) {
-    setTogglingId(trade.id);
-    setMessage('');
-    try {
-      await onToggleReview(trade);
-      setMessage('Review status updated.');
-    } catch (error) {
-      setMessage(error.message || 'Review status could not be updated.');
-    } finally {
-      setTogglingId('');
-    }
-  }
-
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <div><span className="eyebrow">Review</span><h2>Trade History</h2></div>
-        <div className="head-actions">
-          <select className="search" value={filter} onChange={(event) => setFilter(event.target.value)}>
-            <option value="all">All trades</option>
-            <option value="review">Needs review</option>
-            <option value="archived">Archived</option>
-            <option value="Win">Wins</option>
-            <option value="Loss">Losses</option>
-            <option value="BE">Break-even</option>
-            <option value="Missed">Missed</option>
-          </select>
-          <input className="search" placeholder="Search trades" value={query} onChange={(event) => setQuery(event.target.value)} />
-        </div>
-      </div>
-      {message && <Notice tone={/deleted|updated/i.test(message) ? 'success' : 'error'}>{message}</Notice>}
-      <div className="trade-row-grid">{visible.map((trade) => (
-        <TradeCard
-          key={trade.id}
-          trade={trade}
-          onDelete={deleteTrade}
-          onEdit={onEdit}
-          onReview={onReview}
-          onToggleReview={toggleTradeReview}
-          deleteBusy={deletingId === trade.id}
-          reviewBusy={togglingId === trade.id}
-        />
-      ))}</div>
-      {!visible.length && <p className="muted">No trades yet. Add one from Capture.</p>}
-    </section>
-  );
-}
-
 function Insights({ trades, onReview }) {
   const [selectedDay, setSelectedDay] = useState('');
   const [selectedMonth, setSelectedMonth] = useState('');
@@ -2578,3 +2504,5 @@ function ProductionApp() {
     </div>
   );
 }
+
+export { Insights };

@@ -353,8 +353,9 @@ function StrategyAnalyticsView({ store, activeAccount }) {
   );
 }
 
-import { TradeLog, Insights } from './App';
+import { Insights } from './App';
 import Dashboard from './Dashboard';
+import TradeLog from './TradeLog';
 export default function BacktestPanel({ store, onSaveSession, onRemoveSession, onReview, onEdit, onDelete, onToggleReview }) {
   const [accountFilter, setAccountFilter] = useState('');
   const [activeTab, setActiveTab] = useState('calendar');
