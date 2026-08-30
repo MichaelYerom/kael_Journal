@@ -3,15 +3,12 @@
 Use this prompt with Codex or Claude Code if you want an agent to set up or rebuild this template.
 
 ```text
-You are building a local-first trading journal from this GitHub repo.
+You are building a cloud-synced trading journal from this GitHub repo.
 
 Requirements:
 - React + Vite app.
-- No login.
-- No invite code.
-- No required external backend.
-- Store all data locally in browser IndexedDB.
-- Store screenshots locally after compression.
+- Hosted Supabase backend for data storage.
+- Store screenshots locally after compression or upload to storage.
 - Support multiple screenshots per trade.
 - Support ZIP backup export/import plus rolling automatic local recovery backups.
 - Keep Notion import optional. If the user wants it, use local `.env.local` values only: `NOTION_TOKEN` and `NOTION_DATABASE_ID`.

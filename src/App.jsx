@@ -2164,9 +2164,9 @@ function SettingsPanel({ store, storageStatus, autoBackups = [], onExport, onImp
         </div>
         <div className="settings-card price-card">
           <CheckCircle2 size={20} />
-          <h3>Private By Default</h3>
-          <strong>Offline-first</strong>
-          <p>No login, external account, or paid service is required for this template.</p>
+          <h3>Cloud Synced</h3>
+          <strong>Supabase Backend</strong>
+          <p>Your data is securely stored online and accessible from anywhere.</p>
         </div>
         <div className="settings-card">
           <Download size={20} />
@@ -2443,8 +2443,7 @@ function ProductionApp() {
       <aside className="app-sidebar">
         <div className="app-sidebar-header">
           <div>
-            <p className="eyebrow">Local-first journal</p>
-            <h1>Trading Journal</h1>
+            <h1>$kael Journal</h1>
           </div>
         </div>
         <nav className="app-sidebar-nav">

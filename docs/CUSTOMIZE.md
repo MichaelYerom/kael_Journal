@@ -11,5 +11,5 @@ Common safe customizations:
 Avoid changing:
 
 - Backup export/import unless you also update tests.
-- IndexedDB database name unless you want a fresh empty local database.
+- Supabase database structure without writing migrations.
 - Screenshot compression unless you test large images.

@@ -1,8 +1,8 @@
-# Trading Journal Template
+# $kael Journal
 
-A local-first trading journal that runs on your own computer.
+A cloud-synced trading journal.
 
-This template is designed for traders who want a screenshot-first review workflow without paying for a hosted backend. Trades, screenshots, analytics, backups, and settings are saved in your browser on your machine.
+This template is designed for traders who want a screenshot-first review workflow. Trades, screenshots, analytics, and settings are saved securely online in Supabase.
 
 ## What You Get
 
@@ -22,7 +22,7 @@ This template is designed for traders who want a screenshot-first review workflo
 - No paid API.
 - Optional Notion import runs through your own local `.env.local`; it is not required.
 
-Your data is stored locally in browser IndexedDB. The app keeps recent automatic recovery snapshots in the same browser, but exported ZIP backups are still the safest copy if you want to move data between browsers or protect against browser data cleanup.
+Your data is stored securely in Supabase. The app keeps recent automatic recovery snapshots locally for redundancy, and you can export ZIP backups at any time.
 
 ## Quick Start (Development)
 

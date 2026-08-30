@@ -4,7 +4,7 @@ You are helping a user run their own local trading journal.
 
 ## Goal
 
-Install, test, and start this local-first React app. Do not ask the user for backend keys to run the core journal because this template does not need them.
+Install, test, and start this React app. Make sure Supabase keys are provided in .env.local if required.
 
 Notion import is optional. Only ask for `NOTION_TOKEN` and `NOTION_DATABASE_ID` if the user specifically wants to import an existing Notion trading database.
 
