@@ -77,6 +77,26 @@ create table public.trades (
   followed_plan_score numeric,
   lesson text,
 
+  -- Professional Trade Entry Expansion
+  entry_price numeric,
+  exit_price numeric,
+  position_size numeric,
+  commission numeric,
+  fees numeric,
+  slippage numeric,
+  planned_risk_usd numeric,
+  planned_risk_pct numeric,
+  planned_rr numeric,
+  pnl_pct numeric,
+  hold_duration text,
+  timeframe text,
+  market_condition text,
+  confidence_before text,
+  confidence_after text,
+  emotion_before text,
+  emotion_after text,
+  trade_thesis text,
+
   -- Notes and review
   notes text,
   review_status text default 'needs_review',

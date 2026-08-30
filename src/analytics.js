@@ -24,7 +24,7 @@ function isMeaningfulTag(value) {
   return Boolean(normalized) && !['none', 'no mistake', 'no mistakes', 'n/a', 'na', 'null'].includes(normalized);
 }
 
-function tradeTags(trade, camelKey, snakeKey) {
+export function tradeTags(trade, camelKey, snakeKey) {
   const camelValue = trade?.[camelKey];
   const hasCamelValue = Array.isArray(camelValue) ? camelValue.length > 0 : String(camelValue || '').trim();
   return hasCamelValue ? normalizeTags(camelValue) : normalizeTags(trade?.[snakeKey]);
@@ -44,13 +44,94 @@ export function filterTrades(trades = [], filters = {}) {
     if (filters.outcome && normalizeOutcome(trade) !== filters.outcome) return false;
     if (filters.session && trade.session !== filters.session) return false;
     if (filters.direction && trade.direction !== filters.direction) return false;
-    if (filters.playbookId && (trade.playbookId || trade.playbook_id || '') !== filters.playbookId) return false;
+    if ((filters.playbook || filters.playbookId) && (trade.playbookId || trade.playbook_id || '') !== (filters.playbook || filters.playbookId)) return false;
     if (filters.emotion && String(trade.emotion || '') !== filters.emotion) return false;
     if (filters.reviewStatus && normalizeReviewStatus(trade) !== filters.reviewStatus) return false;
-    if (filters.setupTag && !tradeTags(trade, 'setupTags', 'setup_tags').includes(filters.setupTag)) return false;
-    if (filters.mistakeTag && !tradeTags(trade, 'mistakeTags', 'mistake_tags').includes(filters.mistakeTag)) return false;
+    if (filters.timeframe && trade.timeframe !== filters.timeframe) return false;
+    
+    if (Array.isArray(filters.setupTags) && filters.setupTags.length > 0) {
+      const tradeSetupTags = tradeTags(trade, 'setupTags', 'setup_tags');
+      if (!filters.setupTags.some(t => tradeSetupTags.includes(t))) return false;
+    }
+    
+    if (Array.isArray(filters.mistakeTags) && filters.mistakeTags.length > 0) {
+      const tradeMistakeTags = tradeTags(trade, 'mistakeTags', 'mistake_tags');
+      if (!filters.mistakeTags.some(t => tradeMistakeTags.includes(t))) return false;
+    }
+    
+    if (Array.isArray(filters.tags) && filters.tags.length > 0) {
+      const tradeCustomTags = tradeTags(trade, 'tags', 'tags');
+      if (!filters.tags.some(t => tradeCustomTags.includes(t))) return false;
+    }
+    
     return true;
   });
+}
+
+export function getDateRange(preset = 'All Time') {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  
+  const formatDate = (d) => {
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  };
+
+  const getDayOffset = (days) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() + days);
+    return formatDate(d);
+  };
+
+  switch (preset) {
+    case 'Today':
+      return { startDate: formatDate(today), endDate: formatDate(today) };
+    case 'Yesterday':
+      return { startDate: getDayOffset(-1), endDate: getDayOffset(-1) };
+    case 'This Week': {
+      const day = today.getDay();
+      const diff = today.getDate() - day + (day === 0 ? -6 : 1); // adjust when day is sunday
+      const startOfWeek = new Date(today.setDate(diff));
+      return { startDate: formatDate(startOfWeek), endDate: formatDate(now) };
+    }
+    case 'Last Week': {
+      const day = today.getDay();
+      const diff = today.getDate() - day + (day === 0 ? -6 : 1);
+      const startOfLastWeek = new Date(today.setDate(diff - 7));
+      const endOfLastWeek = new Date(today.setDate(today.getDate() + 6));
+      return { startDate: formatDate(startOfLastWeek), endDate: formatDate(endOfLastWeek) };
+    }
+    case 'This Month': {
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      return { startDate: formatDate(startOfMonth), endDate: formatDate(now) };
+    }
+    case 'Last Month': {
+      const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0);
+      return { startDate: formatDate(startOfLastMonth), endDate: formatDate(endOfLastMonth) };
+    }
+    case 'This Year': {
+      const startOfYear = new Date(now.getFullYear(), 0, 1);
+      return { startDate: formatDate(startOfYear), endDate: formatDate(now) };
+    }
+    case 'Last 7 Days':
+      return { startDate: getDayOffset(-7), endDate: formatDate(now) };
+    case 'Last 30 Days':
+      return { startDate: getDayOffset(-30), endDate: formatDate(now) };
+    case 'Last 90 Days':
+      return { startDate: getDayOffset(-90), endDate: formatDate(now) };
+    case 'Last 3 Months': {
+      const d = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate());
+      return { startDate: formatDate(d), endDate: formatDate(now) };
+    }
+    case 'Custom Range':
+      return { startDate: '', endDate: '' }; // Handled by explicit dates passed to filterTrades
+    case 'All Time':
+    default:
+      return { startDate: '', endDate: '' };
+  }
 }
 
 export function equityPoints(trades = []) {
@@ -139,6 +220,80 @@ function weekStart(dateValue = '') {
   return utc.toISOString().slice(0, 10);
 }
 
+export function ruleComplianceAnalytics(trades = [], playbooks = []) {
+  const countable = analyzedTrades(trades);
+  const recordedTrades = [];
+  const fullyCompliant = [];
+  const nonCompliant = [];
+  const ruleStats = new Map();
+
+  const rulesMap = new Map();
+  for (const pb of playbooks) {
+    for (const rule of (pb.rules || [])) {
+      rulesMap.set(rule.id, { text: rule.text, category: rule.category, playbookName: pb.name });
+    }
+  }
+
+  for (const trade of countable) {
+    if (!trade.ruleCompliance) continue;
+    const entries = Object.entries(trade.ruleCompliance);
+    const hasRecorded = entries.some(([_, status]) => status === 'Followed' || status === 'Violated');
+    if (!hasRecorded) continue;
+
+    recordedTrades.push(trade);
+    
+    const violations = entries.filter(([_, status]) => status === 'Violated').map(([id]) => id);
+    if (violations.length === 0) {
+      fullyCompliant.push(trade);
+    } else {
+      nonCompliant.push(trade);
+    }
+
+    for (const [ruleId, status] of entries) {
+      if (status !== 'Followed' && status !== 'Violated') continue;
+      
+      if (!ruleStats.has(ruleId)) {
+        ruleStats.set(ruleId, { 
+          id: ruleId, 
+          info: rulesMap.get(ruleId) || { text: 'Unknown Rule', category: 'Unknown', playbookName: 'Unknown' }, 
+          applicableTrades: [], 
+          violationTrades: [] 
+        });
+      }
+      const stat = ruleStats.get(ruleId);
+      stat.applicableTrades.push(trade);
+      if (status === 'Violated') {
+        stat.violationTrades.push(trade);
+      }
+    }
+  }
+
+  const ruleBreakdown = Array.from(ruleStats.values()).map(stat => {
+    return {
+      ruleId: stat.id,
+      text: stat.info.text,
+      category: stat.info.category,
+      playbookName: stat.info.playbookName,
+      applicableCount: stat.applicableTrades.length,
+      violationCount: stat.violationTrades.length,
+      violationRate: stat.applicableTrades.length > 0 ? (stat.violationTrades.length / stat.applicableTrades.length) * 100 : 0,
+      applicableStats: calculateAdvancedStats(stat.applicableTrades),
+      violationStats: stat.violationTrades.length > 0 ? calculateAdvancedStats(stat.violationTrades) : null,
+      followedStats: calculateAdvancedStats(stat.applicableTrades.filter(t => !stat.violationTrades.includes(t))),
+    };
+  }).sort((a, b) => b.violationCount - a.violationCount);
+
+  return {
+    totalRecorded: recordedTrades.length,
+    fullyCompliantCount: fullyCompliant.length,
+    nonCompliantCount: nonCompliant.length,
+    complianceRate: recordedTrades.length > 0 ? (fullyCompliant.length / recordedTrades.length) * 100 : 0,
+    fullyCompliantStats: fullyCompliant.length > 0 ? calculateAdvancedStats(fullyCompliant) : null,
+    nonCompliantStats: nonCompliant.length > 0 ? calculateAdvancedStats(nonCompliant) : null,
+    ruleBreakdown
+  };
+}
+
 export function calculateAdvancedStats(trades = []) {
   const outcomes = analyzedTrades(trades);
   const wins = outcomes.filter((trade) => trade.outcome === 'Win');
@@ -163,6 +318,20 @@ export function calculateAdvancedStats(trades = []) {
   const streaks = streakSummary(outcomes);
   const holdValues = outcomes.map((trade) => trade.holdMinutes).filter((minutes) => Number.isFinite(minutes));
 
+  const rrWins = wins.map((trade) => parseRR(trade.rr)).filter((rr) => rr > 0);
+  const rrLosses = losses.map((trade) => parseRR(trade.rr)).filter((rr) => rr < 0);
+  const totalR = outcomes.reduce((sum, trade) => sum + parseRR(trade.rr), 0);
+  const averageRWin = avg(rrWins);
+  const averageRLoss = avg(rrLosses);
+  
+  const winRateFloat = decided.length ? (wins.length / decided.length) : 0;
+  const lossRateFloat = decided.length ? (losses.length / decided.length) : 0;
+  const expectancyR = (winRateFloat * averageRWin) - (lossRateFloat * Math.abs(averageRLoss));
+
+  const allPnlValues = outcomes.map(trade => trade.pnlValue).filter(pnl => Number.isFinite(pnl));
+  const bestTradePnl = allPnlValues.length ? Math.max(...allPnlValues) : 0;
+  const worstTradePnl = allPnlValues.length ? Math.min(...allPnlValues) : 0;
+
   return {
     totalTrades: outcomes.length,
     wins: wins.length,
@@ -172,10 +341,18 @@ export function calculateAdvancedStats(trades = []) {
     netPnl,
     grossProfit,
     grossLoss,
-    winRate: decided.length ? (wins.length / decided.length) * 100 : 0,
-    lossRate: decided.length ? (losses.length / decided.length) * 100 : 0,
+    winRate: winRateFloat * 100,
+    lossRate: lossRateFloat * 100,
     breakevenRate: outcomes.length ? (breakeven.length / outcomes.length) * 100 : 0,
     avgRR: avg(rrValues),
+    averageRWin,
+    averageRLoss,
+    totalR,
+    bestR: rrValues.length ? Math.max(...rrValues) : 0,
+    worstR: rrLosses.length ? Math.min(...rrLosses) : 0,
+    bestTradePnl,
+    worstTradePnl,
+    expectancyR,
     averageWin,
     averageLoss,
     averageTrade: outcomes.length ? netPnl / outcomes.length : 0,
@@ -187,6 +364,7 @@ export function calculateAdvancedStats(trades = []) {
     maxDrawdownStart: drawdown.start,
     maxDrawdownEnd: drawdown.end,
     maxDrawdownLength: drawdown.length,
+    currentDrawdown: drawdown.currentDrawdown,
     bestDay: sortedDays.at(-1) || null,
     worstDay: sortedDays[0] || null,
     tradingDays: days.length,
@@ -236,6 +414,7 @@ export function analyticsBreakdowns(trades = []) {
     mistakeTag: groupBreakdown(trades, 'mistakeTag'),
     emotion: groupBreakdown(trades, 'emotion'),
     rating: groupBreakdown(trades, 'rating'),
+    timeframe: groupBreakdown(trades, 'timeframe'),
     weekday: groupBreakdown(trades, 'weekday'),
     month: groupBreakdown(trades, 'month'),
   };
@@ -700,9 +879,12 @@ function durationMinutes(entryMinutes, exitMinutes) {
 function maxDrawdownDetails(points = []) {
   let peak = { value: 0, date: null, index: -1 };
   let worst = { amount: 0, start: null, end: null, length: 0 };
+  let currentDrawdown = 0;
+  
   for (const point of points) {
     if (point.value > peak.value) peak = point;
     const amount = point.value - peak.value;
+    currentDrawdown = amount;
     if (amount < worst.amount) {
       worst = {
         amount,
@@ -712,7 +894,7 @@ function maxDrawdownDetails(points = []) {
       };
     }
   }
-  return worst;
+  return { ...worst, currentDrawdown };
 }
 
 function currentStreak(trades) {
@@ -790,6 +972,7 @@ function groupValues(trade, key) {
     const date = trade.date ? new Date(`${trade.date}T00:00:00`) : null;
     return [date && !Number.isNaN(date.valueOf()) ? date.toLocaleDateString('en-US', { weekday: 'long' }) : 'Undated'];
   }
+  if (key === 'timeframe') return [trade.timeframe || 'Unspecified'];
   if (key === 'month') return [String(trade.date || '').slice(0, 7) || 'Undated'];
   return [trade[key] || (key === 'account' ? 'Personal' : 'Unspecified')];
 }
@@ -823,4 +1006,466 @@ function sortColumns(columns, key) {
 
   if (key === 'entryHour') return columns.slice().sort((a, b) => timeLabelSort(a) - timeLabelSort(b));
   return columns.slice().sort((a, b) => String(a).localeCompare(String(b)));
+}
+
+export function calculateTradeScore(trade, playbook) {
+  let earnedPoints = 0;
+  let availableMaxPoints = 0;
+  const components = [];
+
+  const numOrNull = (val) => (val === null || val === undefined || String(val).trim() === '') ? null : Number(val);
+
+  // 1. Plan & Setup Quality (20 pts)
+  let planPoints = 0;
+  let planAvailable = false;
+  
+  if (trade.playbookId || trade.playbook_id) { planPoints += 6; planAvailable = true; }
+  if (String(trade.setupName || '').trim()) { planPoints += 4; planAvailable = true; }
+  if (String(trade.entryReason || '').trim()) { planPoints += 4; planAvailable = true; }
+  if (String(trade.tradeThesis || trade.note || '').trim()) { planPoints += 3; planAvailable = true; }
+  if (String(trade.confidenceBefore || '').trim()) { planPoints += 3; planAvailable = true; }
+
+  if (planAvailable) {
+    earnedPoints += planPoints;
+    availableMaxPoints += 20;
+    components.push({ name: 'Plan & Setup', earned: planPoints, max: 20, available: true });
+  } else {
+    components.push({ name: 'Plan & Setup', earned: 0, max: 20, available: false });
+  }
+
+  // 2. Entry Execution (20 pts)
+  let entryPoints = 0;
+  let entryAvailable = false;
+  
+  const hasEntryPrice = numOrNull(trade.entryPrice) !== null;
+  const hasEntryTime = String(trade.entryTime || '').trim() !== '';
+  const planScore = numOrNull(trade.followedPlanScore ?? trade.followed_plan_score);
+  
+  if (hasEntryPrice || hasEntryTime || planScore !== null) {
+    entryAvailable = true;
+    if (hasEntryPrice) entryPoints += 5;
+    if (hasEntryTime) entryPoints += 5;
+    
+    if (planScore !== null) {
+      if (planScore >= 80) entryPoints += 10;
+      else if (planScore >= 60) entryPoints += 6;
+      else if (planScore >= 40) entryPoints += 3;
+    } else {
+      entryPoints = (entryPoints / 10) * 20; 
+    }
+    
+    earnedPoints += entryPoints;
+    availableMaxPoints += 20;
+    components.push({ name: 'Entry Execution', earned: Math.round(entryPoints), max: 20, available: true });
+  } else {
+    components.push({ name: 'Entry Execution', earned: 0, max: 20, available: false });
+  }
+
+  // 3. Risk Management (20 pts)
+  let riskPoints = 0;
+  let riskAvailable = false;
+  
+  const hasPlannedStop = String(trade.plannedStop || '').trim() !== '';
+  const hasPlannedRisk = numOrNull(trade.plannedRiskUsd) !== null || numOrNull(trade.plannedRiskPct) !== null;
+  const hasPlannedRr = numOrNull(trade.plannedRr) !== null;
+  const hasPositionSize = numOrNull(trade.positionSize) !== null;
+  
+  if (hasPlannedStop || hasPlannedRisk || hasPlannedRr || hasPositionSize) {
+    riskAvailable = true;
+    if (hasPlannedStop) riskPoints += 5;
+    if (hasPlannedRisk) riskPoints += 5;
+    if (hasPlannedRr) riskPoints += 4;
+    if (hasPositionSize) riskPoints += 3;
+    
+    let stopExceeded = false;
+    let stopEvaluated = false;
+    const entry = numOrNull(trade.entryPrice);
+    const exit = numOrNull(trade.exitPrice);
+    const stop = numOrNull(trade.plannedStop);
+    const dir = String(trade.direction || '').toLowerCase();
+    
+    if (entry !== null && exit !== null && stop !== null && (dir === 'long' || dir === 'short')) {
+      stopEvaluated = true;
+      if (dir === 'long' && exit < stop) stopExceeded = true;
+      if (dir === 'short' && exit > stop) stopExceeded = true;
+    }
+    
+    if (stopEvaluated && !stopExceeded) {
+      riskPoints += 3;
+    } else if (!stopEvaluated) {
+      riskPoints = (riskPoints / 17) * 20;
+    }
+    
+    riskPoints = Math.round(riskPoints);
+    
+    earnedPoints += riskPoints;
+    availableMaxPoints += 20;
+    components.push({ name: 'Risk Management', earned: riskPoints, max: 20, available: true });
+  } else {
+    components.push({ name: 'Risk Management', earned: 0, max: 20, available: false });
+  }
+
+  // 4. Exit Execution (20 pts)
+  let exitPoints = 0;
+  let exitAvailable = false;
+  
+  const hasExitPrice = numOrNull(trade.exitPrice) !== null;
+  const hasExitReason = String(trade.exitReason || '').trim() !== '';
+  const hasExitTime = String(trade.exitTime || '').trim() !== '';
+  const hasHoldDuration = String(trade.holdDuration || '').trim() !== '';
+  
+  if (hasExitPrice || hasExitReason || hasExitTime || hasHoldDuration) {
+    exitAvailable = true;
+    if (hasExitPrice) exitPoints += 5;
+    if (hasExitReason) exitPoints += 5;
+    if (hasExitTime) exitPoints += 3;
+    if (hasHoldDuration) exitPoints += 3;
+    
+    let targetEvaluated = false;
+    let nearTarget = false;
+    const entry = numOrNull(trade.entryPrice);
+    const exit = numOrNull(trade.exitPrice);
+    const target = numOrNull(trade.plannedTarget);
+    
+    if (entry !== null && exit !== null && target !== null) {
+      targetEvaluated = true;
+      const plannedMove = Math.abs(target - entry);
+      const actualMove = Math.abs(exit - entry);
+      if (plannedMove > 0 && (actualMove / plannedMove) >= 0.8) {
+        nearTarget = true;
+      }
+    }
+    
+    if (targetEvaluated && nearTarget) {
+      exitPoints += 4;
+    } else if (!targetEvaluated) {
+       exitPoints = (exitPoints / 16) * 20;
+    }
+    
+    exitPoints = Math.round(exitPoints);
+    
+    earnedPoints += exitPoints;
+    availableMaxPoints += 20;
+    components.push({ name: 'Exit Execution', earned: exitPoints, max: 20, available: true });
+  } else {
+    components.push({ name: 'Exit Execution', earned: 0, max: 20, available: false });
+  }
+
+  // 5. Rule Compliance (20 pts)
+  let rulesAvailable = false;
+  let rulePoints = 0;
+  
+  if (trade.ruleCompliance && Object.keys(trade.ruleCompliance).length > 0) {
+    const entries = Object.entries(trade.ruleCompliance);
+    const hasRecorded = entries.some(([_, status]) => status === 'Followed' || status === 'Violated');
+    
+    if (hasRecorded) {
+      rulesAvailable = true;
+      const violations = entries.filter(([_, status]) => status === 'Violated').length;
+      
+      if (violations === 0) rulePoints = 20;
+      else if (violations === 1) rulePoints = 12;
+      else if (violations === 2) rulePoints = 6;
+      else rulePoints = 0;
+      
+      earnedPoints += rulePoints;
+      availableMaxPoints += 20;
+      components.push({ name: 'Rule Compliance', earned: rulePoints, max: 20, available: true });
+    }
+  }
+  
+  if (!rulesAvailable) {
+    components.push({ name: 'Rule Compliance', earned: 0, max: 20, available: false });
+  }
+  
+  const score = availableMaxPoints > 0 ? Math.round((earnedPoints / availableMaxPoints) * 100) : null;
+  
+  let status = 'Not Scored';
+  const availableCount = components.filter(c => c.available).length;
+  
+  if (availableCount === 5) status = 'Complete';
+  else if (availableCount >= 2) status = 'Partial';
+  
+  return {
+    score,
+    maxPoints: availableMaxPoints,
+    earnedPoints,
+    status,
+    components
+  };
+}
+
+export function calculateTradeScoreStats(trades, playbooks = []) {
+  const scoredTrades = trades
+    .map(trade => ({ trade, scoreData: calculateTradeScore(trade, playbooks.find(p => p.id === (trade.playbookId || trade.playbook_id))) }))
+    .filter(item => item.scoreData.status !== 'Not Scored' && item.scoreData.score !== null);
+    
+  const totalCount = trades.length;
+  const scoredCount = scoredTrades.length;
+  
+  if (scoredCount === 0) {
+    return {
+      averageScore: null,
+      medianScore: null,
+      scoredPercentage: 0,
+      buckets: { excellent: 0, good: 0, acceptable: 0, needsImprovement: 0, poor: 0 },
+      highScorePerformance: null,
+      lowScorePerformance: null,
+      scoredTrades: []
+    };
+  }
+  
+  const scores = scoredTrades.map(t => t.scoreData.score).sort((a, b) => a - b);
+  const sum = scores.reduce((a, b) => a + b, 0);
+  const averageScore = Math.round(sum / scores.length);
+  const medianScore = scores[Math.floor(scores.length / 2)];
+  
+  const buckets = {
+    excellent: scores.filter(s => s >= 90).length,
+    good: scores.filter(s => s >= 80 && s < 90).length,
+    acceptable: scores.filter(s => s >= 70 && s < 80).length,
+    needsImprovement: scores.filter(s => s >= 60 && s < 70).length,
+    poor: scores.filter(s => s < 60).length
+  };
+  
+  const highScorers = scoredTrades.filter(t => t.scoreData.score >= 80).map(t => t.trade);
+  const lowScorers = scoredTrades.filter(t => t.scoreData.score < 60).map(t => t.trade);
+  
+  return {
+    averageScore,
+    medianScore,
+    scoredPercentage: totalCount > 0 ? (scoredCount / totalCount) * 100 : 0,
+    buckets,
+    highScorePerformance: highScorers.length > 0 ? calculateAdvancedStats(highScorers) : null,
+    lowScorePerformance: lowScorers.length > 0 ? calculateAdvancedStats(lowScorers) : null,
+    scoredTrades
+  };
+}
+
+
+
+export function calculatePsychologyStats(trades = [], playbooks = []) {
+  const parseNum = (val) => {
+    if (val === null || val === undefined || val === '') return null;
+    const str = String(val).trim();
+    if (str === '' || isNaN(Number(str))) return null;
+    const num = Number(str);
+    if (!Number.isInteger(num) || num < 0 || num > 100) return null;
+    return num;
+  };
+
+  const getBucket = (num) => {
+    if (num <= 20) return '0-20';
+    if (num <= 40) return '21-40';
+    if (num <= 60) return '41-60';
+    if (num <= 80) return '61-80';
+    return '81-100';
+  };
+
+  const normalizeEmotion = (val) => {
+    if (!val) return null;
+    const str = String(val).trim().toLowerCase();
+    return str === '' ? null : str;
+  };
+
+  const confBuckets = { '0-20': [], '21-40': [], '41-60': [], '61-80': [], '81-100': [] };
+  const confAfterBuckets = { '0-20': [], '21-40': [], '41-60': [], '61-80': [], '81-100': [] };
+  
+  const emotionBeforeCounts = {};
+  const emotionDuringCounts = {};
+  const emotionAfterCounts = {};
+
+  trades.forEach(t => {
+    const cb = parseNum(t.confidenceBefore);
+    if (cb !== null) confBuckets[getBucket(cb)].push(t);
+    
+    const ca = parseNum(t.confidenceAfter);
+    if (ca !== null) confAfterBuckets[getBucket(ca)].push(t);
+
+    const eb = normalizeEmotion(t.emotionBefore);
+    if (eb) {
+      if (!emotionBeforeCounts[eb]) emotionBeforeCounts[eb] = [];
+      emotionBeforeCounts[eb].push(t);
+    }
+    const ed = normalizeEmotion(t.emotion);
+    if (ed) {
+      if (!emotionDuringCounts[ed]) emotionDuringCounts[ed] = [];
+      emotionDuringCounts[ed].push(t);
+    }
+    const ea = normalizeEmotion(t.emotionAfter);
+    if (ea) {
+      if (!emotionAfterCounts[ea]) emotionAfterCounts[ea] = [];
+      emotionAfterCounts[ea].push(t);
+    }
+  });
+
+  const calcBucketStats = (bucketMap) => {
+    return Object.keys(bucketMap).map(label => {
+      const bucketTrades = bucketMap[label];
+      const stats = calculateAdvancedStats(bucketTrades);
+      return { label, count: bucketTrades.length, stats, trades: bucketTrades };
+    });
+  };
+
+  const confidenceStats = calcBucketStats(confBuckets);
+  const confidenceAfterStats = calcBucketStats(confAfterBuckets);
+
+  const rankEmotions = (countsMap) => {
+    const entries = Object.keys(countsMap).map(label => {
+      const bucketTrades = countsMap[label];
+      const stats = calculateAdvancedStats(bucketTrades);
+      return { label, count: bucketTrades.length, stats, trades: bucketTrades };
+    });
+    
+    if (!entries.length) return { all: [], mostCommon: [], worst: [] };
+
+    // most common
+    const maxCount = Math.max(...entries.map(e => e.count));
+    const mostCommon = entries.filter(e => e.count === maxCount);
+
+    // worst (lowest expectancy)
+    const minExpectancy = Math.min(...entries.map(e => e.stats.expectancy));
+    const worst = entries.filter(e => e.stats.expectancy === minExpectancy);
+
+    entries.sort((a, b) => b.count - a.count);
+
+    return { all: entries, mostCommon, worst };
+  };
+
+  const tradeHasMistake = (t) => {
+    const mt = t.mistakeTags?.length ? t.mistakeTags : t.mistake_tags;
+    return mt && mt.length > 0;
+  };
+
+  const tradesWithMistakes = trades.filter(tradeHasMistake);
+  const mistakeEmotionCounts = {};
+  tradesWithMistakes.forEach(t => {
+    const ed = normalizeEmotion(t.emotion);
+    if (ed) {
+      mistakeEmotionCounts[ed] = (mistakeEmotionCounts[ed] || 0) + 1;
+    }
+  });
+  
+  let mostCommonMistakeEmotions = [];
+  if (Object.keys(mistakeEmotionCounts).length > 0) {
+    const maxME = Math.max(...Object.values(mistakeEmotionCounts));
+    mostCommonMistakeEmotions = Object.keys(mistakeEmotionCounts)
+      .filter(k => mistakeEmotionCounts[k] === maxME)
+      .map(k => ({ label: k, count: mistakeEmotionCounts[k] }));
+  }
+
+  // Cross-correlation: Trade Score vs Psychology (Circularity Warning)
+  const scoredTrades = calculateTradeScoreStats(trades, playbooks).scoredTrades;
+  
+  return {
+    confidence: confidenceStats,
+    confidenceAfter: confidenceAfterStats,
+    emotionBefore: rankEmotions(emotionBeforeCounts),
+    emotionDuring: rankEmotions(emotionDuringCounts),
+    emotionAfter: rankEmotions(emotionAfterCounts),
+    mostCommonMistakeEmotions,
+    validConfidenceBeforeCount: trades.filter(t => parseNum(t.confidenceBefore) !== null).length,
+    validConfidenceAfterCount: trades.filter(t => parseNum(t.confidenceAfter) !== null).length,
+    scoredTradesCount: scoredTrades.length
+  };
+}
+export function buildTagCasingMap(trades = []) {
+  const casingMap = new Map();
+  // Sort trades by date ascending to find the earliest occurrence
+  const sortedTrades = trades.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  
+  for (const trade of sortedTrades) {
+    const rawTags = [];
+    if (Array.isArray(trade.tags)) rawTags.push(...trade.tags);
+    else if (typeof trade.tags === 'string') rawTags.push(...trade.tags.split(','));
+    
+    if (Array.isArray(trade.setupTags)) rawTags.push(...trade.setupTags);
+    else if (typeof trade.setupTags === 'string') rawTags.push(...trade.setupTags.split(','));
+    else if (Array.isArray(trade.setup_tags)) rawTags.push(...trade.setup_tags);
+    
+    if (Array.isArray(trade.mistakeTags)) rawTags.push(...trade.mistakeTags);
+    else if (typeof trade.mistakeTags === 'string') rawTags.push(...trade.mistakeTags.split(','));
+    else if (Array.isArray(trade.mistake_tags)) rawTags.push(...trade.mistake_tags);
+    
+    for (const tag of rawTags) {
+      if (!tag) continue;
+      const strTag = String(tag).trim();
+      if (!strTag) continue;
+      const lower = strTag.toLowerCase();
+      if (!casingMap.has(lower)) {
+        casingMap.set(lower, strTag);
+      }
+    }
+  }
+  return casingMap;
+}
+
+export function deduplicateTags(tagsArray) {
+  if (!Array.isArray(tagsArray)) return [];
+  const seen = new Set();
+  const deduped = [];
+  for (const tag of tagsArray) {
+    const str = String(tag).trim();
+    if (!str) continue;
+    const lower = str.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      deduped.push(str);
+    }
+  }
+  return deduped;
+}
+
+export function calculateTagAnalytics(trades = []) {
+  const casingMap = buildTagCasingMap(trades);
+  
+  // Custom Tag Analytics
+  const tagStats = new Map();
+  let tradesWithTagsCount = 0;
+  
+  for (const trade of trades.filter(isCountableTrade)) {
+    const tags = tradeTags(trade, 'tags', 'tags');
+    if (!tags || tags.length === 0) continue;
+    
+    tradesWithTagsCount++;
+    
+    // Deduplicate tags for this trade based on case-insensitive match
+    const uniqueLowerTags = new Set(tags.map(t => t.toLowerCase()));
+    
+    for (const lowerTag of uniqueLowerTags) {
+      const displayCasing = casingMap.get(lowerTag) || lowerTag;
+      if (!tagStats.has(displayCasing)) {
+        tagStats.set(displayCasing, []);
+      }
+      tagStats.get(displayCasing).push(trade);
+    }
+  }
+  
+  const breakdown = [...tagStats.entries()]
+    .map(([label, items]) => ({ label, trades: items.length, stats: calculateAdvancedStats(items) }))
+    .sort((a, b) => b.stats.netPnl - a.stats.netPnl);
+    
+  let mostUsed = [];
+  let bestPerforming = [];
+  let worstPerforming = [];
+  
+  if (breakdown.length > 0) {
+    const maxCount = Math.max(...breakdown.map(b => b.trades));
+    mostUsed = breakdown.filter(b => b.trades === maxCount).map(b => b.label);
+    
+    const maxPnl = Math.max(...breakdown.map(b => b.stats.netPnl));
+    bestPerforming = breakdown.filter(b => b.stats.netPnl === maxPnl);
+    
+    const minPnl = Math.min(...breakdown.map(b => b.stats.netPnl));
+    worstPerforming = breakdown.filter(b => b.stats.netPnl === minPnl);
+  }
+
+  return {
+    uniqueTagsCount: breakdown.length,
+    tradesWithTagsCount,
+    mostUsed,
+    bestPerforming,
+    worstPerforming,
+    breakdown
+  };
 }

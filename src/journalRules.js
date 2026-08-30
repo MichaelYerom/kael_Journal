@@ -441,15 +441,39 @@ export function buildJournalDraft(trade, answers = {}) {
 
 export function validateTrade(trade, screenshot) {
   const errors = [];
-  const hasScreenshot = Array.isArray(screenshot) ? screenshot.length > 0 : Boolean(screenshot);
-  if (!hasScreenshot) errors.push('Add at least one screenshot.');
+  const reminders = [];
+  
+  // Required fields
   if (!trade.date) errors.push('Choose a date.');
   if (!trade.asset) errors.push('Choose an asset.');
   if (!trade.direction) errors.push('Choose a direction.');
-  if (!trade.outcome) errors.push('Choose an outcome.');
-  if (!String(trade.pnl || '').trim()) errors.push('Enter P&L.');
-  if (!String(trade.rr || '').trim()) errors.push('Enter RR.');
-  if (!trade.rating) errors.push('Choose a rating.');
-  if (!String(trade.note || '').trim()) errors.push('Add a messy note.');
-  return errors;
+
+  // Validate Confidence Fields (0-100 integer, preserving legacy text)
+  const validateConfidence = (val, label) => {
+    if (val === undefined || val === null || val === '') return;
+    const strVal = String(val).trim();
+    if (strVal === '') return;
+    
+    // If it can't be parsed as a number, assume it's legacy text (e.g., "High") and allow it
+    if (isNaN(Number(strVal))) return;
+    
+    const num = Number(strVal);
+    if (!Number.isInteger(num) || num < 0 || num > 100) {
+      errors.push(`${label} must be an integer between 0 and 100 (or left blank).`);
+    }
+  };
+
+  validateConfidence(trade.confidenceBefore, 'Confidence Before');
+  validateConfidence(trade.confidenceAfter, 'Confidence After');
+
+  // Recommended fields (missing these triggers a reminder)
+  const hasScreenshot = Array.isArray(screenshot) ? screenshot.length > 0 : Boolean(screenshot);
+  if (!hasScreenshot) reminders.push('a screenshot');
+  if (!trade.outcome) reminders.push('an outcome');
+  if (!String(trade.pnl || '').trim()) reminders.push('P&L');
+  if (!String(trade.rr || '').trim()) reminders.push('RR');
+  if (!trade.rating) reminders.push('a rating');
+  if (!String(trade.note || '').trim()) reminders.push('setup notes');
+
+  return { errors, reminders };
 }

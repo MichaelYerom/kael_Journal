@@ -1,0 +1,72 @@
+Test 1: Profit Factor ($600 gross profit / $300 gross loss)
+Input values: $600 win, -$300 loss
+Expected output: 2
+Actual output: 2
+PASS / FAIL: PASS
+
+Test 2: Profit Factor with no losses
+Input values: $600 win
+Expected output: N/A (no losses recorded)
+Actual output: N/A (no losses recorded)
+PASS / FAIL: PASS
+
+Test 3: Expectancy (11 trades: 6x$150, 4x-$100, 1x$0)
+Input values: 6x$150, 4x-$100, 1x$0
+Expected output: 45.4545...
+Actual output: 45.454545454545446
+PASS / FAIL: PASS
+
+Test 4: Insufficient sample (5 closed trades)
+Input values: 5 trades
+Expected output: sharpe N/A, sortino N/A, MC null
+Actual output: N/A, N/A, null
+PASS / FAIL: PASS
+
+Test 5: Exact minimum boundary (10 closed trades)
+Input values: 10 trades
+Expected output: metrics calculated
+Actual output: sharpe is true, MC is true
+PASS / FAIL: PASS
+
+Test 6: Monte Carlo determinism
+Input values: 10 trades, 10k paths twice
+Expected output: Exact match
+Actual output: Run 1 EQ50: 25 | Run 2 EQ50: 25
+PASS / FAIL: PASS
+
+Test 7: Zero-trade month/year
+Input values: Trades in Jan 2023 and Mar 2023
+Expected output: No Feb 2023 row fabricated in keys
+Actual output: Months found = 2023-01, 2023-03
+PASS / FAIL: PASS
+
+Test 8: Drawdown consistency
+Input values: 0 capital, trades: -100, +50, -150
+Expected output: maxDrawdownUsd 200, equity trough -200
+Actual output: maxDrawdownUsd 200, eq points min -200
+PASS / FAIL: PASS
+
+Test 9: Open/unrealized trade exclusion
+Input values: 1 closed, 1 open trade
+Expected output: 1 total trade
+Actual output: 1
+PASS / FAIL: PASS
+
+Test 10: Deleted trade exclusion
+Input values: 1 closed, 1 soft-deleted trade
+Expected output: 1 total trade
+Actual output: 1
+PASS / FAIL: PASS
+
+Test 13: Same-day aggregation
+Input values: -100 and +150 on same day
+Expected output: Daily map has one entry of 50
+Actual output: 50
+PASS / FAIL: PASS
+
+Test 14: Zero-P&L streak
+Input values: Win, Win, Zero, Win
+Expected output: maxWins 2
+Actual output: 2
+PASS / FAIL: PASS
+

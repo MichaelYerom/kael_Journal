@@ -24,7 +24,7 @@ This template is designed for traders who want a screenshot-first review workflo
 
 Your data is stored locally in browser IndexedDB. The app keeps recent automatic recovery snapshots in the same browser, but exported ZIP backups are still the safest copy if you want to move data between browsers or protect against browser data cleanup.
 
-## Quick Start
+## Quick Start (Development)
 
 ```bash
 git clone <your-repo-url>
@@ -37,6 +37,21 @@ Open:
 
 ```text
 http://127.0.0.1:5176
+```
+
+## Running in Production
+
+To build the application and serve it via the production Node server (which handles both the static frontend and local API):
+
+```bash
+npm run build
+npm start
+```
+
+Open:
+
+```text
+http://127.0.0.1:8787
 ```
 
 ## Optional Notion Import

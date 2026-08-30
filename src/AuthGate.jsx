@@ -10,6 +10,19 @@ export default function AuthGate() {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
 
+  if (!supabase) {
+    return (
+      <div className="auth-gate-backdrop">
+        <div className="auth-gate-card">
+          <h1 className="auth-gate-title">Configuration Missing</h1>
+          <p className="auth-gate-subtitle" style={{ color: 'var(--error)' }}>
+            Supabase is not configured. Please ensure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are set in your .env.local file.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   async function handleLogin(e) {
     e.preventDefault();
     setError('');

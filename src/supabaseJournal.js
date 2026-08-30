@@ -7,7 +7,7 @@
  */
 
 import { supabase } from './supabaseClient.js';
-import { normalizeReviewStatus, normalizeTags } from './analytics.js';
+import { normalizeReviewStatus, normalizeTags, deduplicateTags } from './analytics.js';
 import { normalizeOutcome, normalizeRR, parseMoney } from './journalRules.js';
 
 // Re-export so callers can keep importing from one place.
@@ -49,6 +49,28 @@ function dataUrlToBlob(dataUrl) {
 export async function loadSupabaseStore(userId) {
   if (!supabase) throw new Error('Supabase is not configured.');
 
+  const tradesQuery = await supabase.from('trades').select('id').eq('user_id', userId);
+  if (tradesQuery.error) throw new Error(`Failed to fetch trade IDs: ${tradesQuery.error.message}`);
+  const tradeIds = tradesQuery.data?.map((t) => t.id) || [];
+
+  const results = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', userId),
+    supabase.from('accounts').select('*').eq('user_id', userId).order('created_at'),
+    supabase.from('playbooks').select('*').eq('user_id', userId).order('created_at'),
+    supabase.from('trades').select('*').eq('user_id', userId).order('trade_date', { ascending: false }),
+    tradeIds.length ? supabase.from('screenshots').select('*').in('trade_id', tradeIds).order('sort_order') : { data: [], error: null },
+    supabase.from('records').select('*').eq('user_id', userId).eq('collection', 'entries').order('created_at', { ascending: false }),
+    supabase.from('records').select('*').eq('user_id', userId).eq('collection', 'analyses').order('created_at', { ascending: false }),
+    supabase.from('records').select('*').eq('user_id', userId).eq('collection', 'goals').order('created_at', { ascending: false }),
+    supabase.from('records').select('*').eq('user_id', userId).eq('collection', 'backtest_sessions').order('created_at', { ascending: false }),
+    supabase.from('settings').select('*').eq('user_id', userId),
+  ]);
+
+  const errorResult = results.find((r) => r.error);
+  if (errorResult) {
+    throw new Error(errorResult.error.message || 'Error loading data from Supabase');
+  }
+
   const [
     { data: profileRows },
     { data: accountRows },
@@ -57,21 +79,10 @@ export async function loadSupabaseStore(userId) {
     { data: screenshotRows },
     { data: entryRows },
     { data: analysisRows },
+    { data: goalRows },
+    { data: backtestSessionRows },
     { data: settingsRows },
-  ] = await Promise.all([
-    supabase.from('profiles').select('*').eq('id', userId),
-    supabase.from('accounts').select('*').eq('user_id', userId).order('created_at'),
-    supabase.from('playbooks').select('*').eq('user_id', userId).order('created_at'),
-    supabase.from('trades').select('*').eq('user_id', userId).order('trade_date', { ascending: false }),
-    supabase.from('screenshots').select('*').in(
-      'trade_id',
-      // Sub-select: get all trade IDs for this user first
-      (await supabase.from('trades').select('id').eq('user_id', userId)).data?.map((t) => t.id) || [],
-    ).order('sort_order'),
-    supabase.from('records').select('*').eq('user_id', userId).eq('collection', 'entries').order('created_at', { ascending: false }),
-    supabase.from('records').select('*').eq('user_id', userId).eq('collection', 'analyses').order('created_at', { ascending: false }),
-    supabase.from('settings').select('*').eq('user_id', userId),
-  ]);
+  ] = results;
 
   // Build a screenshot map keyed by trade_id
   const shotsByTrade = new Map();
@@ -86,10 +97,13 @@ export async function loadSupabaseStore(userId) {
   if (allShots.length) {
     const paths = allShots.map((s) => s.storage_path).filter(Boolean);
     if (paths.length) {
-      const { data: signedData } = await supabase.storage
+      const { data: signedData, error: signedError } = await supabase.storage
         .from('screenshots')
         .createSignedUrls(paths, SIGNED_URL_SECONDS);
-      if (signedData) {
+      
+      if (signedError) {
+        console.warn('Failed to load screenshot URLs:', signedError.message);
+      } else if (signedData) {
         for (const item of signedData) {
           if (item.signedUrl) signedUrlMap.set(item.path, item.signedUrl);
         }
@@ -124,11 +138,18 @@ export async function loadSupabaseStore(userId) {
   const profile = (profileRows || [])[0] || { id: userId, display_name: 'Trader' };
   const accounts = (accountRows || []).map(dbAccountToApp);
   const playbooks = (playbookRows || []).map(dbPlaybookToApp);
+  
+  const allTrades = trades;
+  const activeTrades = allTrades.filter(t => !t.deleted_at);
+  const deletedTrades = allTrades.filter(t => !!t.deleted_at);
+
   const entries = (entryRows || []).map(dbRecordToApp);
   const analyses = (analysisRows || []).map(dbRecordToApp);
+  const goals = (goalRows || []).map(dbRecordToApp);
+  const backtestSessions = (backtestSessionRows || []).map(dbRecordToApp);
   const settings = dbSettingsToApp((settingsRows || [])[0]);
 
-  return { profile, accounts, playbooks, trades, entries, analyses, settings };
+  return { profile, accounts, playbooks, trades: activeTrades, deletedTrades, entries, analyses, goals, backtestSessions, settings };
 }
 
 // ---------------------------------------------------------------------------
@@ -185,9 +206,9 @@ export async function saveSupabaseTrade(userId, store, trade) {
     trade_date: trade.date || null,
     entry_time: trade.entryTime || trade.entry_time || '',
     exit_time: trade.exitTime || trade.exit_time || '',
-    setup_tags: normalizeTags(trade.setupTags || trade.setup_tags),
-    mistake_tags: normalizeTags(trade.mistakeTags || trade.mistake_tags),
-    tags: normalizeTags(trade.tags),
+    setup_tags: deduplicateTags(normalizeTags(trade.setupTags || trade.setup_tags)),
+    mistake_tags: deduplicateTags(normalizeTags(trade.mistakeTags || trade.mistake_tags)),
+    tags: deduplicateTags(normalizeTags(trade.tags)),
     setup_name: trade.setupName || trade.setup_name || '',
     entry_reason: trade.entryReason || trade.entry_reason || '',
     exit_reason: trade.exitReason || trade.exit_reason || '',
@@ -196,6 +217,27 @@ export async function saveSupabaseTrade(userId, store, trade) {
     actual_exit: trade.actualExit || trade.actual_exit || '',
     followed_plan_score: numericOrNull(trade.followedPlanScore ?? trade.followed_plan_score),
     lesson: trade.lesson || '',
+    
+    // Professional Entry Expansion
+    entry_price: numericOrNull(trade.entryPrice),
+    exit_price: numericOrNull(trade.exitPrice),
+    position_size: numericOrNull(trade.positionSize),
+    commission: numericOrNull(trade.commission),
+    fees: numericOrNull(trade.fees),
+    slippage: numericOrNull(trade.slippage),
+    planned_risk_usd: numericOrNull(trade.plannedRiskUsd),
+    planned_risk_pct: numericOrNull(trade.plannedRiskPct),
+    planned_rr: numericOrNull(trade.plannedRr),
+    pnl_pct: numericOrNull(trade.pnlPct),
+    hold_duration: trade.holdDuration || '',
+    timeframe: trade.timeframe || '',
+    market_condition: trade.marketCondition || '',
+    confidence_before: trade.confidenceBefore || '',
+    confidence_after: trade.confidenceAfter || '',
+    emotion_before: trade.emotionBefore || '',
+    emotion_after: trade.emotionAfter || '',
+    trade_thesis: trade.tradeThesis || '',
+
     notes: trade.note || '',
     review_status: reviewStatus,
     sections: trade.sections || {},
@@ -205,6 +247,7 @@ export async function saveSupabaseTrade(userId, store, trade) {
     notion_page_id: trade.notionPageId || trade.notion_page_id || null,
     notion_url: trade.notionUrl || trade.notion_url || null,
     imported_from: trade.importedFrom || trade.imported_from || null,
+    rule_compliance: trade.ruleCompliance || {},
     updated_at: now,
   };
 
@@ -249,9 +292,11 @@ async function syncScreenshots(userId, tradeId, screenshots) {
   const toDelete = (existing || []).filter((s) => !incomingIds.has(s.id));
   for (const shot of toDelete) {
     if (shot.storage_path) {
-      await supabase.storage.from('screenshots').remove([shot.storage_path]);
+      const { error: removeError } = await supabase.storage.from('screenshots').remove([shot.storage_path]);
+      if (removeError) throw new Error(`Screenshot storage remove failed: ${removeError.message}`);
     }
-    await supabase.from('screenshots').delete().eq('id', shot.id);
+    const { error: deleteError } = await supabase.from('screenshots').delete().eq('id', shot.id);
+    if (deleteError) throw new Error(`Screenshot DB delete failed: ${deleteError.message}`);
   }
 
   // Upsert screenshots
@@ -284,14 +329,14 @@ async function syncScreenshots(userId, tradeId, screenshots) {
 
           if (uploadError) {
             console.error('[supabase] Screenshot upload failed:', uploadError.message);
-            continue;
+            throw new Error(`Screenshot upload failed: ${uploadError.message}`);
           }
         }
       }
 
       if (!storagePath) continue;
 
-      await supabase.from('screenshots').insert({
+      const { error: insertError } = await supabase.from('screenshots').insert({
         id: shotId,
         trade_id: tradeId,
         storage_path: storagePath,
@@ -301,6 +346,9 @@ async function syncScreenshots(userId, tradeId, screenshots) {
         mime_type: shot.type || 'image/png',
         size: shot.size || 0,
       });
+      if (insertError) {
+        throw new Error(`Screenshot DB insert failed: ${insertError.message}`);
+      }
     }
   }
 }
@@ -317,26 +365,62 @@ function choosePrimaryScreenshotId(screenshots = [], primaryId = '') {
 }
 
 // ---------------------------------------------------------------------------
-// Delete trade — mirrors deleteLocalTrade
+// Soft Delete trade
 // ---------------------------------------------------------------------------
 
-export async function deleteSupabaseTrade(userId, store, tradeId) {
+export async function softDeleteSupabaseTrade(userId, store, tradeId) {
+  if (!supabase) throw new Error('Supabase is not configured.');
+  
+  const now = new Date().toISOString();
+  const { error } = await supabase.from('trades').update({ deleted_at: now }).eq('id', tradeId).eq('user_id', userId);
+  if (error) throw new Error(error.message);
+
+  return loadSupabaseStore(userId);
+}
+
+// ---------------------------------------------------------------------------
+// Restore trade
+// ---------------------------------------------------------------------------
+
+export async function restoreSupabaseTrade(userId, store, tradeId) {
+  if (!supabase) throw new Error('Supabase is not configured.');
+  
+  const { error } = await supabase.from('trades').update({ deleted_at: null }).eq('id', tradeId).eq('user_id', userId);
+  if (error) throw new Error(error.message);
+
+  return loadSupabaseStore(userId);
+}
+
+// ---------------------------------------------------------------------------
+// Permanently Delete trade
+// ---------------------------------------------------------------------------
+
+export async function permanentlyDeleteSupabaseTrade(userId, store, tradeId) {
   if (!supabase) throw new Error('Supabase is not configured.');
 
-  // Delete screenshots from storage
-  const { data: shots } = await supabase
+  // 1. Delete screenshots from storage
+  const { data: shots, error: shotError } = await supabase
     .from('screenshots')
-    .select('storage_path')
+    .select('storage_path, id')
     .eq('trade_id', tradeId);
+  
+  if (shotError) throw new Error(`Storage fetch failed: ${shotError.message}`);
 
   const paths = (shots || []).map((s) => s.storage_path).filter(Boolean);
   if (paths.length) {
-    await supabase.storage.from('screenshots').remove(paths);
+    const { error: removeError } = await supabase.storage.from('screenshots').remove(paths);
+    if (removeError) throw new Error(`Storage file deletion failed: ${removeError.message}`);
   }
 
-  // Cascade will delete screenshot rows. Delete the trade.
+  // 2. Delete screenshot DB rows explicitly (even though cascade exists, safe to be explicit)
+  if (shots?.length) {
+    const { error: shotRowsError } = await supabase.from('screenshots').delete().eq('trade_id', tradeId);
+    if (shotRowsError) throw new Error(`Screenshot metadata deletion failed: ${shotRowsError.message}`);
+  }
+
+  // 3. Delete the trade row
   const { error } = await supabase.from('trades').delete().eq('id', tradeId).eq('user_id', userId);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(`Trade deletion failed: ${error.message}`);
 
   return loadSupabaseStore(userId);
 }
@@ -364,12 +448,14 @@ export async function saveSupabaseAccounts(userId, store, accounts = []) {
     };
 
     if (existingIds.has(row.id)) {
-      await supabase.from('accounts').update({
+      const { error } = await supabase.from('accounts').update({
         name: row.name,
         starting_balance: row.starting_balance,
       }).eq('id', row.id).eq('user_id', userId);
+      if (error) throw new Error(error.message);
     } else {
-      await supabase.from('accounts').insert(row);
+      const { error } = await supabase.from('accounts').insert(row);
+      if (error) throw new Error(error.message);
     }
   }
 
@@ -377,7 +463,8 @@ export async function saveSupabaseAccounts(userId, store, accounts = []) {
   const keepIds = new Set(valid.map((a) => a.id).filter(Boolean));
   const toRemove = (existing || []).filter((a) => !keepIds.has(a.id));
   for (const account of toRemove) {
-    await supabase.from('accounts').delete().eq('id', account.id).eq('user_id', userId);
+    const { error } = await supabase.from('accounts').delete().eq('id', account.id).eq('user_id', userId);
+    if (error) throw new Error(error.message);
   }
 
   return loadSupabaseStore(userId);
@@ -407,15 +494,18 @@ export async function saveSupabasePlaybooks(userId, store, playbooks = []) {
       invalidation_rules: pb.invalidationRules || pb.invalidation_rules || [],
       management_rules: pb.managementRules || pb.management_rules || [],
       mistake_warnings: pb.mistakeWarnings || pb.mistake_warnings || [],
+      rules: pb.rules || [],
       example_notes: pb.exampleNotes || pb.example_notes || '',
       updated_at: new Date().toISOString(),
     };
 
     if (existingIds.has(row.id)) {
       const { id: _id, user_id: _uid, ...updates } = row;
-      await supabase.from('playbooks').update(updates).eq('id', row.id).eq('user_id', userId);
+      const { error } = await supabase.from('playbooks').update(updates).eq('id', row.id).eq('user_id', userId);
+      if (error) throw new Error(error.message);
     } else {
-      await supabase.from('playbooks').insert(row);
+      const { error } = await supabase.from('playbooks').insert(row);
+      if (error) throw new Error(error.message);
     }
   }
 
@@ -423,7 +513,8 @@ export async function saveSupabasePlaybooks(userId, store, playbooks = []) {
   const keepIds = new Set(valid.map((p) => p.id).filter(Boolean));
   const toRemove = (existing || []).filter((p) => !keepIds.has(p.id));
   for (const pb of toRemove) {
-    await supabase.from('playbooks').delete().eq('id', pb.id).eq('user_id', userId);
+    const { error } = await supabase.from('playbooks').delete().eq('id', pb.id).eq('user_id', userId);
+    if (error) throw new Error(error.message);
   }
 
   return loadSupabaseStore(userId);
@@ -460,7 +551,7 @@ export async function saveSupabaseSettings(userId, store, settings = {}) {
 // ---------------------------------------------------------------------------
 
 export async function saveSupabaseItem(userId, store, collection, item) {
-  if (!['entries', 'analyses'].includes(collection)) throw new Error(`Unsupported collection: ${collection}`);
+  if (!['entries', 'analyses', 'goals', 'backtest_sessions'].includes(collection)) throw new Error(`Unsupported collection: ${collection}`);
   if (!supabase) throw new Error('Supabase is not configured.');
 
   const itemId = item.id || uuid();
@@ -498,6 +589,19 @@ export async function saveSupabaseItem(userId, store, collection, item) {
 }
 
 // ---------------------------------------------------------------------------
+// Delete a single generic item (e.g., daily entries, analyses)
+// ---------------------------------------------------------------------------
+
+export async function deleteSupabaseItem(userId, store, collection, itemId) {
+  if (!supabase) throw new Error('Supabase is not configured.');
+  
+  const { error } = await supabase.from('records').delete().eq('id', itemId).eq('user_id', userId);
+  if (error) throw new Error(error.message);
+
+  return loadSupabaseStore(userId);
+}
+
+// ---------------------------------------------------------------------------
 // Clear all user data — mirrors clearLocalStore
 // ---------------------------------------------------------------------------
 
@@ -505,28 +609,42 @@ export async function clearSupabaseStore(userId) {
   if (!supabase) throw new Error('Supabase is not configured.');
 
   // Delete screenshots from storage
-  const { data: trades } = await supabase.from('trades').select('id').eq('user_id', userId);
+  const { data: trades, error: tradesError } = await supabase.from('trades').select('id').eq('user_id', userId);
+  if (tradesError) throw new Error(`Trades fetch failed: ${tradesError.message}`);
   for (const trade of trades || []) {
-    const { data: shots } = await supabase.from('screenshots').select('storage_path').eq('trade_id', trade.id);
+    const { data: shots, error: shotsError } = await supabase.from('screenshots').select('storage_path').eq('trade_id', trade.id);
+    if (shotsError) throw new Error(`Screenshots fetch failed: ${shotsError.message}`);
     const paths = (shots || []).map((s) => s.storage_path).filter(Boolean);
-    if (paths.length) await supabase.storage.from('screenshots').remove(paths);
+    if (paths.length) {
+      const { error: removeError } = await supabase.storage.from('screenshots').remove(paths);
+      if (removeError) throw new Error(`Screenshot remove failed: ${removeError.message}`);
+    }
   }
 
   // Delete all rows (cascades handle screenshots table)
-  await supabase.from('trades').delete().eq('user_id', userId);
-  await supabase.from('records').delete().eq('user_id', userId);
-  await supabase.from('playbooks').delete().eq('user_id', userId);
+  const { error: tradesDelError } = await supabase.from('trades').delete().eq('user_id', userId);
+  if (tradesDelError) throw new Error(tradesDelError.message);
+  
+  const { error: recordsDelError } = await supabase.from('records').delete().eq('user_id', userId);
+  if (recordsDelError) throw new Error(recordsDelError.message);
+  
+  const { error: playbooksDelError } = await supabase.from('playbooks').delete().eq('user_id', userId);
+  if (playbooksDelError) throw new Error(playbooksDelError.message);
 
   // Reset accounts to default
-  await supabase.from('accounts').delete().eq('user_id', userId);
-  await supabase.from('accounts').insert({ user_id: userId, name: 'Personal', starting_balance: 0 });
+  const { error: accsDelError } = await supabase.from('accounts').delete().eq('user_id', userId);
+  if (accsDelError) throw new Error(accsDelError.message);
+  
+  const { error: accsInsError } = await supabase.from('accounts').insert({ user_id: userId, name: 'Personal', starting_balance: 0 });
+  if (accsInsError) throw new Error(accsInsError.message);
 
   // Reset settings
-  await supabase.from('settings').update({
+  const { error: setUpdateError } = await supabase.from('settings').update({
     app_name: 'My Trading Journal',
     trading_rules: [],
     updated_at: new Date().toISOString(),
   }).eq('user_id', userId);
+  if (setUpdateError) throw new Error(setUpdateError.message);
 
   return loadSupabaseStore(userId);
 }
@@ -662,6 +780,27 @@ function dbTradeToApp(row, screenshots = []) {
     actualExit: row.actual_exit || '',
     followedPlanScore: row.followed_plan_score != null ? String(row.followed_plan_score) : '',
     lesson: row.lesson || '',
+    
+    // Professional Entry Additions
+    entryPrice: row.entry_price != null ? String(row.entry_price) : '',
+    exitPrice: row.exit_price != null ? String(row.exit_price) : '',
+    positionSize: row.position_size != null ? String(row.position_size) : '',
+    commission: row.commission != null ? String(row.commission) : '',
+    fees: row.fees != null ? String(row.fees) : '',
+    slippage: row.slippage != null ? String(row.slippage) : '',
+    plannedRiskUsd: row.planned_risk_usd != null ? String(row.planned_risk_usd) : '',
+    plannedRiskPct: row.planned_risk_pct != null ? String(row.planned_risk_pct) : '',
+    plannedRr: row.planned_rr != null ? String(row.planned_rr) : '',
+    pnlPct: row.pnl_pct != null ? String(row.pnl_pct) : '',
+    holdDuration: row.hold_duration || '',
+    timeframe: row.timeframe || '',
+    marketCondition: row.market_condition || '',
+    confidenceBefore: row.confidence_before || '',
+    confidenceAfter: row.confidence_after || '',
+    emotionBefore: row.emotion_before || '',
+    emotionAfter: row.emotion_after || '',
+    tradeThesis: row.trade_thesis || '',
+
     setupTags: row.setup_tags || [],
     mistakeTags: row.mistake_tags || [],
     tags: row.tags || [],
@@ -675,6 +814,7 @@ function dbTradeToApp(row, screenshots = []) {
     notionPageId: row.notion_page_id || '',
     notionUrl: row.notion_url || '',
     importedFrom: row.imported_from || '',
+    ruleCompliance: row.rule_compliance || {},
     createdAt: row.created_at || '',
     updatedAt: row.updated_at || '',
   };
@@ -699,6 +839,7 @@ function dbPlaybookToApp(row) {
     invalidationRules: row.invalidation_rules || [],
     managementRules: row.management_rules || [],
     mistakeWarnings: row.mistake_warnings || [],
+    rules: row.rules || [],
     exampleNotes: row.example_notes || '',
     updatedAt: row.updated_at || '',
   };

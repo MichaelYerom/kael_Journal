@@ -10,6 +10,18 @@ const PORT = Number(process.env.PORT || 8787);
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const DEFAULT_ALLOWED_ORIGINS = ['http://127.0.0.1:5176', 'http://localhost:5176'];
 
+const MIME_TYPES = {
+  '.html': 'text/html',
+  '.js': 'application/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
 loadEnv(path.join(projectRoot, '.env.local'));
 loadEnv(path.join(projectRoot, '.env'));
 
@@ -80,6 +92,31 @@ async function handleRequest(req, res) {
       const handled = await handleNotionRoute(req, res, { sendJson, readBody });
       if (handled !== false) return handled;
     }
+
+    if (!url.pathname.startsWith('/api/')) {
+      let staticPath = path.join(projectRoot, 'dist', url.pathname === '/' ? 'index.html' : url.pathname);
+      
+      try {
+        let stat = await fs.promises.stat(staticPath);
+        if (stat.isDirectory()) {
+          staticPath = path.join(staticPath, 'index.html');
+          stat = await fs.promises.stat(staticPath);
+        }
+      } catch (err) {
+        staticPath = path.join(projectRoot, 'dist', 'index.html');
+      }
+
+      try {
+        const ext = path.extname(staticPath).toLowerCase();
+        const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+        const content = await fs.promises.readFile(staticPath);
+        res.writeHead(200, { 'Content-Type': contentType });
+        return res.end(content);
+      } catch (err) {
+        return sendJson(req, res, 404, { error: 'Not found' });
+      }
+    }
+
     return sendJson(req, res, 404, { error: 'Not found' });
   } catch (error) {
     return sendJson(req, res, error.status || 500, {
