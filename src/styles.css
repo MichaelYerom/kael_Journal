@@ -1489,40 +1489,11 @@ header.topbar {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
 }
 
-.app-nav {
-  width: fit-content;
-  max-width: 100%;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  margin: 24px 0 30px;
-  padding: 6px;
-  background: var(--glass);
-  backdrop-filter: blur(22px) saturate(1.15);
-  box-shadow: var(--inner-highlight), var(--soft-shadow);
-}
 
-.app-nav button {
-  border: 1px solid transparent;
-  border-radius: 7px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 42px;
-  background: transparent;
-  color: var(--muted);
-  padding: 10px 13px;
-  white-space: nowrap;
-}
 
-.app-nav button.active {
-  border-color: rgba(216, 199, 154, 0.24);
-  background: rgba(216, 199, 154, 0.075);
-  color: var(--gold-2);
-  font-weight: 680;
-}
+
+
+
 
 .section-title {
   justify-content: flex-start;
@@ -3884,22 +3855,11 @@ button:focus-visible {
   line-height: 1.15;
 }
 
-.app-nav {
-  margin: 0 0 var(--space-7);
-  padding: var(--space-2);
-  gap: var(--space-2);
-}
 
-.app-nav button {
-  min-height: var(--control-height);
-  padding: 0 var(--space-4);
-  font-size: 14px;
-  font-weight: 640;
-}
 
-.app-nav button.active {
-  font-weight: 720;
-}
+
+
+
 
 .topbar,
 .panel-head,
@@ -4750,15 +4710,9 @@ textarea {
     width: 100%;
   }
 
-  .app-nav {
-    flex-wrap: wrap;
-    overflow-x: visible;
-  }
+  
 
-  .app-nav button {
-    flex: 1 1 calc(50% - 6px);
-    justify-content: center;
-  }
+  
 
   .zella-stat-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5139,4 +5093,147 @@ textarea {
 .empty-state p {
   margin: 0;
   color: var(--text-muted);
+}
+/* --- PHASE 2 REDESIGN: APP SHELL --- */
+.app-layout {
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+.app-sidebar {
+  width: 264px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  border-right: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  transition: width 0.3s ease;
+}
+/* For collapsed state if needed later, width would be 76px */
+
+.app-sidebar-header {
+  height: 76px;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.app-sidebar-header h1 {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+}
+.app-sidebar-header .eyebrow {
+  font-size: 10px;
+  color: var(--accent-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin: 0;
+}
+
+.app-sidebar-nav {
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nav-group-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin: 0 0 8px 8px;
+}
+
+.app-sidebar-nav button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.app-sidebar-nav button:hover {
+  background: var(--glass-hover);
+  color: var(--text-primary);
+  transform: translateY(-1px);
+}
+
+.app-sidebar-nav button.active {
+  background: rgba(139, 150, 255, 0.08); /* translucent accent-tinted */
+  border-color: rgba(139, 150, 255, 0.15); /* subtle accent border */
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--glow);
+}
+.app-sidebar-nav button.active svg {
+  color: var(--accent-primary);
+}
+
+.app-content-wrapper {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0; /* prevent flex blowout */
+}
+
+.app-topbar {
+  height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32px;
+  background: var(--glass-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+  backdrop-filter: blur(12px);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.topbar-title h2 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.app-main-content {
+  padding: 32px;
+  max-width: 1500px;
+  margin: 0 auto;
+  width: 100%;
 }

@@ -36,6 +36,8 @@ import {
   UserPlus,
   WalletCards,
   X,
+  Calculator,
+  FlaskConical
 } from 'lucide-react';
 import {
   MAX_LOCAL_SCREENSHOTS,
@@ -49,7 +51,7 @@ import {
 import {
   loadSupabaseStore,
   saveSupabaseTrade,
-  deleteSupabaseTrade,
+  softDeleteSupabaseTrade,
   saveSupabaseAccounts,
   saveSupabasePlaybooks,
   saveSupabaseSettings,
@@ -143,7 +145,6 @@ const tabs = [
   { id: 'settings', label: 'Settings', Icon: Settings },
 ];
 
-const visibleTabIds = new Set(['dashboard', 'capture', 'log', 'reports']);
 
 const defaultTradingRules = [
   'Mark draw on liquidity before entry',
@@ -2386,7 +2387,7 @@ function ProductionApp() {
   }, [user]);
 
   async function removeTrade(id) {
-    const nextStore = await deleteSupabaseTrade(user.id, store, id);
+    const nextStore = await softDeleteSupabaseTrade(user.id, store, id);
     setStore(nextStore);
     await refreshAutoBackups();
   }
@@ -2511,13 +2512,12 @@ function ProductionApp() {
   const tradeRecords = trades.filter(isTradeRecord);
   const appRoute = route === '/' ? '/app' : route;
   const rawTabFromRoute = appRoute.replace(/^\/app\/?/u, '') || 'dashboard';
-  const tabFromRoute = ['analytics', 'analysis', 'queue'].includes(rawTabFromRoute) ? 'reports' : rawTabFromRoute;
+  const tabFromRoute = ['analytics', 'queue'].includes(rawTabFromRoute) ? 'reports' : rawTabFromRoute;
   const tradeDetailMatch = /^trade\/(.+)$/u.exec(tabFromRoute);
   const tradeDetailId = tradeDetailMatch ? decodeURIComponent(tradeDetailMatch[1]) : '';
   const detailTrade = tradeDetailId ? tradeRecords.find((trade) => trade.id === tradeDetailId) : null;
   const appTabs = tabs;
-  const visibleAppTabs = appTabs.filter((item) => visibleTabIds.has(item.id));
-  const unknownAppRoute = appRoute.startsWith('/app/') && !tradeDetailMatch && !appTabs.some((item) => item.id === tabFromRoute);
+    const unknownAppRoute = appRoute.startsWith('/app/') && !tradeDetailMatch && !appTabs.some((item) => item.id === tabFromRoute);
   const tab = tradeDetailMatch
     ? 'trade-detail'
     : unknownAppRoute
@@ -2532,50 +2532,104 @@ function ProductionApp() {
   const setTab = (id) => navigate(id === 'dashboard' ? '/app' : `/app/${id}`);
   const openTradeReview = (trade) => navigate(`/app/trade/${encodeURIComponent(trade.id)}`);
 
+  const sidebarGroups = [
+    {
+      title: 'Overview',
+      items: [
+        { id: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard },
+        { id: 'log', label: 'Trade Journal', Icon: BookOpen },
+        { id: 'daily', label: 'Daily Journal', Icon: CalendarDays },
+      ]
+    },
+    {
+      title: 'Trading',
+      items: [
+        { id: 'capture', label: 'Add Trade', Icon: Plus },
+        { id: 'playbooks', label: 'Playbooks', Icon: ListChecks },
+        { id: 'accounts', label: 'Accounts', Icon: WalletCards },
+        { id: 'backtest', label: 'Backtesting', Icon: FlaskConical },
+      ]
+    },
+    {
+      title: 'Analysis',
+      items: [
+        { id: 'reports', label: 'Analytics', Icon: BarChart3 },
+        { id: 'analysis', label: 'Analysis', Icon: LineChart },
+        { id: 'goals', label: 'Goals', Icon: Target },
+        { id: 'calculators', label: 'Calculators', Icon: Calculator },
+      ]
+    },
+    {
+      title: 'System',
+      items: [
+        { id: 'settings', label: 'Settings', Icon: Settings },
+      ]
+    }
+  ];
+
   return (
-    <main className="app-shell">
-      <header className="topbar">
-        <div className="brand-lockup">
-          <span className="app-mark">TJ</span>
-          <div><p className="eyebrow">Local-first journal</p><h1>Trading Journal Template</h1></div>
+    <div className="app-layout">
+      <aside className="app-sidebar">
+        <div className="app-sidebar-header">
+          <div>
+            <p className="eyebrow">Local-first journal</p>
+            <h1>Trading Journal</h1>
+          </div>
         </div>
-        <div className="topbar-actions">
-          <button className="secondary" type="button" onClick={exportBackup}><Download size={16} /> Export Backup</button>
-          <button className="primary" onClick={() => setTab('capture')}><Plus size={17} /> Add Trade</button>
-          <button className="secondary icon-only" type="button" aria-label="Settings" title="Settings" onClick={() => setTab('settings')}><Settings size={17} /></button>
-          <button className="sign-out-btn" type="button" onClick={signOut}><LogOut size={16} /> Logout</button>
-        </div>
-      </header>
+        <nav className="app-sidebar-nav">
+          {sidebarGroups.map((group, i) => (
+            <div key={i} className="nav-group">
+              <h3 className="nav-group-title">{group.title}</h3>
+              {group.items.map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  className={tab === id || (tab === 'trade-detail' && id === 'log') ? 'active' : ''}
+                  onClick={() => setTab(id)}
+                >
+                  <Icon size={16} /> {label}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+      </aside>
 
-      <nav className="app-nav">
-        {visibleAppTabs.map(({ id, label, Icon }) => (
-          <button key={id} className={tab === id || (tab === 'trade-detail' && id === 'log') ? 'active' : ''} onClick={() => setTab(id)}>
-            <Icon size={16} /> {label}
-          </button>
-        ))}
-      </nav>
+      <div className="app-content-wrapper">
+        <header className="app-topbar">
+          <div className="topbar-left">
+            <div className="topbar-title">
+              <h2>{activeTab ? activeTab.label : (tab === 'trade-detail' ? 'Trade Review' : 'Not Found')}</h2>
+            </div>
+          </div>
+          <div className="topbar-right">
+            <button className="secondary" type="button" onClick={exportBackup}><Download size={16} /> Export Backup</button>
+            <button className="primary" onClick={() => setTab('capture')}><Plus size={17} /> Add Trade</button>
+            <button className="secondary icon-only" type="button" aria-label="Settings" title="Settings" onClick={() => setTab('settings')}><Settings size={17} /></button>
+            <button className="sign-out-btn" type="button" onClick={signOut}><LogOut size={16} /> Logout</button>
+          </div>
+        </header>
 
-      {message && <Notice tone={/imported|exported|saved|deleted|cleared/i.test(message) ? 'success' : 'error'}>{message}</Notice>}
+        <main className="app-main-content">
+          {message && <Notice tone={/imported|exported|saved|deleted|cleared/i.test(message) ? 'success' : 'error'}>{message}</Notice>}
 
-      {tab !== 'trade-detail' && (
-        <section className="section-title">
-          <ActiveIcon size={20} />
-          <h2>{activeTab.label}</h2>
-        </section>
-      )}
-
-      {tab === 'not-found' && <section className="panel"><Notice tone="error">This app route does not exist.</Notice></section>}
-      {tab === 'dashboard' && <Dashboard trades={tradeRecords} accounts={store.accounts || []} settings={store.settings || {}} setTab={setTab} onSaveSettings={saveSettings} />}
-      {tab === 'capture' && <Capture activeTrade={editingTrade} accounts={store.accounts || []} playbooks={store.playbooks || []} onCancelEdit={() => setEditingTrade(null)} onSaveTrade={saveTrade} onSaved={async () => { setEditingTrade(null); await load(); setMessage('Trade saved.'); }} />}
-      {tab === 'log' && <TradeLog trades={tradeRecords} onDelete={removeTrade} onEdit={editTrade} onReview={openTradeReview} onToggleReview={toggleReview} />}
-      {tab === 'trade-detail' && (detailTrade
-        ? <TradeDetailPage trade={detailTrade} playbooks={store.playbooks || []} onBack={() => setTab('log')} onEdit={editTrade} onToggleReview={async (trade) => { await toggleReview(trade); await load(); }} />
-        : <section className="panel"><Notice tone="error">This trade could not be found.</Notice><button className="secondary" type="button" onClick={() => setTab('log')}>Back to Trade Log</button></section>)}
-      {tab === 'playbooks' && <PlaybooksPanel playbooks={store.playbooks || []} trades={tradeRecords} onSave={savePlaybooks} />}
-      {tab === 'reports' && <Insights trades={tradeRecords} onReview={openTradeReview} />}
-      {tab === 'accounts' && <Accounts trades={tradeRecords} accounts={store.accounts || []} onSave={saveAccounts} />}
-      {tab === 'daily' && <DailyEntryPanel entries={store.entries || []} onSave={(entry) => saveItem('entries', entry)} />}
-      {tab === 'settings' && <SettingsPanel store={store} storageStatus={storageStatus} autoBackups={autoBackups} onExport={exportBackup} onImport={importBackup} onClear={clearJournal} onImportNotion={importNotion} onExportAutoBackup={exportAutoBackup} onRestoreAutoBackup={restoreAutoBackup} />}
-    </main>
+          {tab === 'not-found' && <section className="panel"><Notice tone="error">This app route does not exist.</Notice></section>}
+          {tab === 'dashboard' && <Dashboard trades={tradeRecords} accounts={store.accounts || []} settings={store.settings || {}} setTab={setTab} onSaveSettings={saveSettings} />}
+          {tab === 'capture' && <Capture activeTrade={editingTrade} accounts={store.accounts || []} playbooks={store.playbooks || []} onCancelEdit={() => setEditingTrade(null)} onSaveTrade={saveTrade} onSaved={async () => { setEditingTrade(null); await load(); setMessage('Trade saved.'); }} />}
+          {tab === 'log' && <TradeLog trades={tradeRecords} onDelete={removeTrade} onEdit={editTrade} onReview={openTradeReview} onToggleReview={toggleReview} />}
+          {tab === 'trade-detail' && (detailTrade
+            ? <TradeDetailPage trade={detailTrade} playbooks={store.playbooks || []} onBack={() => setTab('log')} onEdit={editTrade} onToggleReview={async (trade) => { await toggleReview(trade); await load(); }} />
+            : <section className="panel"><Notice tone="error">This trade could not be found.</Notice><button className="secondary" type="button" onClick={() => setTab('log')}>Back to Trade Log</button></section>)}
+          {tab === 'playbooks' && <PlaybooksPanel playbooks={store.playbooks || []} trades={tradeRecords} onSave={savePlaybooks} />}
+          {tab === 'reports' && <Insights trades={tradeRecords} onReview={openTradeReview} />}
+          {tab === 'analysis' && <AnalysisPanel store={store} />}
+          {tab === 'accounts' && <Accounts trades={tradeRecords} accounts={store.accounts || []} onSave={saveAccounts} />}
+          {tab === 'daily' && <DailyEntryPanel entries={store.entries || []} onSave={(entry) => saveItem('entries', entry)} />}
+          {tab === 'goals' && <GoalsPanel store={store} onSave={(goal) => saveItem('goals', goal)} onRemove={(id) => removeItem('goals', id)} />}
+          {tab === 'calculators' && <CalculatorsPanel store={store} />}
+          {tab === 'backtest' && <BacktestPanel store={store} onSaveSession={(session) => saveItem('backtest_sessions', session)} onRemoveSession={(id) => removeItem('backtest_sessions', id)} onReview={openTradeReview} onEdit={editTrade} onDelete={removeTrade} onToggleReview={toggleReview} />}
+          {tab === 'settings' && <SettingsPanel store={store} storageStatus={storageStatus} autoBackups={autoBackups} onExport={exportBackup} onImport={importBackup} onClear={clearJournal} onImportNotion={importNotion} onExportAutoBackup={exportAutoBackup} onRestoreAutoBackup={restoreAutoBackup} />}
+        </main>
+      </div>
+    </div>
   );
 }
